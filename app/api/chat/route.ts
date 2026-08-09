@@ -2,9 +2,11 @@ import { z } from "zod";
 import { AIService } from "@/services/ai";
 import { AIProviderError, type ErrorCategory } from "@/services/ai/errors";
 import { buildProviderConfig, isAIConfigured, loadAIConfig } from "@/lib/ai/config";
+import type { ExecutionMetadata } from "@/services/ai/types";
 import { buildChatRequest } from "@/lib/chat/prompt";
 import { buildUserContext } from "@/lib/context/user-context";
-import { getUser } from "@/lib/supabase/server";
+import { appendMessage, ensureConversation } from "@/lib/chat/repository";
+import { createClient, getUser } from "@/lib/supabase/server";
 
 /** Node runtime: the NIM adapter uses fetch streaming and a timeout that
     both behave predictably here. */
@@ -21,6 +23,9 @@ const RequestBody = z.object({
     )
     .min(1)
     .max(50),
+  /** Absent on the first turn: the route creates the conversation and
+      returns its id in the done frame. */
+  conversationId: z.string().uuid().optional(),
 });
 
 /** Provider failures map to the status that best describes the cause, so
@@ -124,24 +129,54 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  // The user's turn is stored before the model runs. If generation fails
+  // the question survives, which is what lets the user retry instead of
+  // retyping.
+  const supabase = await createClient();
+  const latestTurn = parsed.data.messages[parsed.data.messages.length - 1];
+  const conversationId = await ensureConversation(
+    supabase,
+    user.id,
+    parsed.data.conversationId,
+    latestTurn?.content ?? "",
+  );
+
+  if (conversationId && latestTurn?.role === "user") {
+    await appendMessage(supabase, {
+      conversationId,
+      userId: user.id,
+      role: "user",
+      content: latestTurn.content,
+    });
+  }
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let answer = "";
+      let reasoning = "";
+      let finalMetadata: ExecutionMetadata | undefined;
+
       try {
         for await (const chunk of ai.stream(modelRequest, { signal: request.signal })) {
           // Reasoning is streamed so the UI can show the model thinking
           // instead of a silent gap, but it never joins the answer text.
           if (chunk.reasoningDelta) {
+            reasoning += chunk.reasoningDelta;
             controller.enqueue(
               encoder.encode(sseFrame({ type: "reasoning", delta: chunk.reasoningDelta })),
             );
           }
           if (chunk.delta) {
+            answer += chunk.delta;
             controller.enqueue(encoder.encode(sseFrame({ type: "delta", delta: chunk.delta })));
           }
           if (chunk.done) {
+            finalMetadata = chunk.metadata;
             controller.enqueue(
-              encoder.encode(sseFrame({ type: "done", metadata: chunk.metadata })),
+              encoder.encode(
+                sseFrame({ type: "done", metadata: chunk.metadata, conversationId }),
+              ),
             );
           }
         }
@@ -164,6 +199,31 @@ export async function POST(request: Request): Promise<Response> {
           ),
         );
       } finally {
+        // Written after the stream, because only now is the full answer
+        // known. A partial answer is still worth keeping: the user saw it,
+        // so it must survive a reload.
+        if (conversationId && answer.trim()) {
+          await appendMessage(supabase, {
+            conversationId,
+            userId: user.id,
+            role: "assistant",
+            content: answer,
+            reasoning: reasoning || null,
+            metadata: finalMetadata
+              ? {
+                  alias: finalMetadata.alias,
+                  modelId: finalMetadata.modelId,
+                  providerId: finalMetadata.providerId,
+                  latencyMs: finalMetadata.latencyMs,
+                  tokens: finalMetadata.tokens,
+                  costUsd: finalMetadata.costUsd,
+                  finishReason: finalMetadata.finishReason,
+                  requestId: finalMetadata.requestId,
+                }
+              : null,
+          });
+        }
+
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       }

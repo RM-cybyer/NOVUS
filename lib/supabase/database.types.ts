@@ -137,7 +137,18 @@ export type Database = {
           metadata?: Json | null;
           created_at?: string;
         };
-        Relationships: [];
+        /* Drives the embedded selects: conversations(...) from a message,
+           and messages(...) from a conversation. Without it those queries
+           fail to resolve. */
+        Relationships: [
+          {
+            foreignKeyName: "messages_conversation_id_fkey";
+            columns: ["conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       memories: {
         Row: {
