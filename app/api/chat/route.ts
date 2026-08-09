@@ -4,6 +4,7 @@ import { AIProviderError, type ErrorCategory } from "@/services/ai/errors";
 import { buildProviderConfig, isAIConfigured, loadAIConfig } from "@/lib/ai/config";
 import { buildChatRequest, dashboardToChatContext } from "@/lib/chat/prompt";
 import { getDashboardSnapshot } from "@/lib/dashboard/demo-data";
+import { getUser } from "@/lib/supabase/server";
 
 /** Node runtime: the NIM adapter uses fetch streaming and a timeout that
     both behave predictably here. */
@@ -59,6 +60,14 @@ function errorResponse(status: number, message: string): Response {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // Checked here as well as in the middleware. This route spends money on
+  // every call, so it does not delegate its only spending control to a
+  // layer that a routing or deployment change could bypass.
+  const user = await getUser();
+  if (!user) {
+    return errorResponse(401, "Necesitas iniciar sesión para hablar con Novus.");
+  }
+
   let body: unknown;
   try {
     body = await request.json();

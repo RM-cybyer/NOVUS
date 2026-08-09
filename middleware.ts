@@ -49,6 +49,13 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (!user && !isPublic(pathname)) {
+    // An API caller cannot follow a redirect to a login page: fetch would
+    // hand the caller an HTML document where it expected JSON or an event
+    // stream, and the real cause -- no session -- would be invisible.
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Necesitas iniciar sesión." }, { status: 401 });
+    }
+
     const target = request.nextUrl.clone();
     target.pathname = "/entrar";
     // Remember where they were headed so the login can return them there
