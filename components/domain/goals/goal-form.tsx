@@ -16,13 +16,19 @@ interface FormErrors {
 }
 
 /* Local calendar date, not UTC: "today" must match what the user's
-   date picker shows. String comparison is safe on ISO dates. */
+   date picker shows. String comparison is safe on same-length ISO dates. */
 function todayIso(): string {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
 }
+
+/* Native date inputs accept five-digit years (e.g. 22026), which slip
+   past the lexicographic past-date check, and the form is noValidate so
+   the input's own max never blocks the submit. Mirrored by the input's
+   max attribute. */
+const MAX_DEADLINE = "2100-12-31";
 
 function validate(name: string, target: number, deadline: string): FormErrors {
   const errors: FormErrors = {};
@@ -31,6 +37,7 @@ function validate(name: string, target: number, deadline: string): FormErrors {
   else if (trimmed.length > 80) errors.name = "El nombre es demasiado largo";
   if (!Number.isFinite(target) || target <= 0) errors.target = "El objetivo tiene que ser mayor que cero";
   if (deadline && deadline < todayIso()) errors.deadline = "Esa fecha ya pasó";
+  else if (deadline && deadline > MAX_DEADLINE) errors.deadline = "Esa fecha está demasiado lejos";
   return errors;
 }
 
@@ -158,6 +165,8 @@ export function GoalForm({
           <input
             id={`${idPrefix}-deadline`}
             type="date"
+            min={todayIso()}
+            max={MAX_DEADLINE}
             value={deadline}
             onChange={(e) => setDeadline(e.target.value)}
             aria-invalid={errors.deadline ? true : undefined}
