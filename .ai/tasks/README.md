@@ -38,9 +38,9 @@ existing answers real.
 
 | Task | Module | State | Contract |
 |---|---|---|---|
-| TASK-01 | Goals | **Ready — start here** | `lib/goals/types.ts` |
-| TASK-02 | Financial Hub | Ready after 01 | `lib/finance/types.ts` |
-| TASK-03 | Settings | Blocked on authentication | authored in-task |
+| TASK-01 | Goals | Done, PR #1 | `lib/goals/types.ts` |
+| TASK-02 | Financial Hub | Done, PR #2 | `lib/finance/types.ts` |
+| TASK-03 | Settings | **Ready** | `profiles` + `user_settings` tables |
 | TASK-04 | Projects | Optional. Cut first if time runs short | `lib/projects/types.ts` |
 
 Claude Code's own work — Supabase project, schema, RLS, authentication,

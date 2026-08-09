@@ -2,117 +2,146 @@
 
 **Assigned to:** Cursor
 **Branch:** `task/03-settings`
-**Start:** after TASK-02 is pushed, and only once Claude Code has
-confirmed the auth contract exists.
+**Status:** unblocked. Authentication landed; the tables exist.
 **Read first:** `.ai/tasks/ONBOARDING.md`, then `AGENTS.md`, then this file.
 
-## Blocked until told otherwise
+## What changed since this task was written
 
-This task touches the user profile, which does not exist until
-authentication lands. **Do not start it before Claude Code confirms the
-profile contract is on `main`.** Starting early means building against a
-shape that will change.
+Authentication is live and the database is provisioned. This is the first
+task that reads and writes **real data** rather than a local provider,
+because the tables it needs already exist and their policies are verified.
 
-If you have spare capacity before then, the fallback is TASK-04
-(Projects), which has no such dependency.
+Two tables back this surface, and their columns are the contract:
 
-## Scope
+```
+profiles        id, name, focus, created_at, updated_at
+user_settings   user_id, ai_tone, ai_language, proactive_suggestions,
+                use_finances, use_goals, use_agenda, use_memory,
+                created_at, updated_at
+```
 
-The `/ajustes` surface, per `blueprints/mvp-scope.md`: user profile, AI
-preferences, API keys, privacy settings, memory settings.
+`ai_tone` is constrained to `'directo' | 'equilibrado' | 'detallado'`.
+Both rows are created automatically when an account is created, so a
+signed-in user always has exactly one of each. You never insert them.
 
-`/ajustes` currently exists as a 20-line placeholder. You are replacing
-that page.
+`profiles.focus` is the one-line "what I'm working on" that the assistant
+already injects into its system prompt. Editing it changes what Novus
+knows about the user immediately — worth saying in the UI.
+
+The four `use_*` flags gate what the assistant may read. They are already
+enforced server-side in `lib/context/user-context.ts`: turning one off
+stops that data reaching the model. You are building the control, not the
+enforcement.
+
+## How to talk to the database
+
+Follow the existing pattern; do not invent a second one.
+
+- Server components read through `createClient()` from
+  `@/lib/supabase/server`. Read `lib/context/user-context.ts` first: it is
+  the reference for how a query is written here.
+- Writes go through a server action in `lib/settings/actions.ts`, marked
+  `"use server"`. Follow the shape of `lib/auth/actions.ts`: zod
+  validation, a typed result object, no thrown errors reaching the UI.
+- **Never filter by `user_id` yourself.** Row level security scopes every
+  query to the signed-in user. A filter you add is a filter that can be
+  wrong; the absence of one cannot be.
+- A client component never queries the database directly.
 
 ## Files you may create or modify
 
 ```
 app/ajustes/page.tsx                                  (replace: currently a placeholder)
 lib/settings/types.ts                                 (create)
-lib/settings/demo-data.ts                             (create)
+lib/settings/queries.ts                               (create)
+lib/settings/actions.ts                               (create)
 lib/settings/README.md                                (create)
 components/domain/settings/settings-nav.tsx           (create)
 components/domain/settings/profile-section.tsx        (create)
 components/domain/settings/ai-preferences-section.tsx (create)
-components/domain/settings/api-keys-section.tsx       (create)
 components/domain/settings/privacy-section.tsx        (create)
 components/domain/settings/memory-section.tsx         (create)
+components/domain/settings/api-keys-section.tsx       (create)
 components/domain/settings/README.md                  (create)
 ```
 
-Unlike TASK-01 and TASK-02, you **do** author the contract here
-(`lib/settings/types.ts`), because no other module consumes it. Keep it
-in the same style as `lib/goals/types.ts`: documented types, derived
-values as pure functions, no stored duplicates.
-
-## Security rule — read this twice
-
-API keys are secrets. This surface must never become a way to leak one.
-
-- **Never render a stored key in full.** Show a masked form only:
-  `nvapi-••••••••3f2a`, last four characters at most.
-- **Never log a key**, not even during development.
-- **Never place a key in a URL, query string, or `localStorage`.**
-- A key input is `type="password"` with `autocomplete="off"`.
-- Saving is out of scope for this task — there is no backend for it yet.
-  Render the section against seeded masked values and make the save
-  control clearly non-functional, or omit the control entirely. Do not
-  build a fake save that appears to store a secret.
-
-If a requirement here seems to conflict with these rules, stop and report
-rather than resolving it yourself.
+Nothing else. In particular do not touch `lib/supabase/*`,
+`lib/context/user-context.ts`, `lib/auth/*`, `middleware.ts`, or anything
+under `lib/chat/`.
 
 ## What to build
 
-A settings page with five sections, navigable by an in-page nav
-(`settings-nav.tsx`) that scrolls to or switches between them.
+Four sections that persist, and one that does not.
 
-### Profile
-Name, email, and the user's stated focus — the one-line "what I'm working
-on" the assistant already uses in its prompt. Email is displayed, not
-editable.
+### Profile — persists
+Name and focus, both editable. Email is read from the session and shown
+but not editable. Saving writes to `profiles`.
 
-### AI preferences
-Response tone (directo / equilibrado / detallado), response language, and
-whether the assistant may proactively suggest actions. These are
-preferences the assistant will later read; model selection is **not**
-here — the AI Router is out of MVP scope for now.
+### AI preferences — persists
+Tone (`directo` / `equilibrado` / `detallado`), language, and whether the
+assistant may suggest actions unprompted. Writes to `user_settings`.
 
-### API keys
-Masked list per the security rule above. Show which provider each belongs
-to and when it was added.
+Model selection does **not** belong here: the AI Router is out of scope.
 
-### Privacy
-Which data areas the assistant may read — finances, goals, agenda,
-memory — as individual toggles. Copy must state plainly what turning one
-off means, e.g. "Novus dejará de usar tus finanzas para responder".
+### Privacy — persists
+The four `use_*` flags as individual toggles. Copy must state the
+consequence plainly, e.g. "Novus dejará de usar tus finanzas para
+responderte", not "Habilitar finanzas".
 
-### Memory
-What the assistant remembers, with the ability to review entries. Per
-`.ai/agents/fable/chat-design.md`, memory must be transparent: the user
-should be able to see why an entry exists. Deleting is out of scope;
-display and explain only.
+### Memory — reads only
+List what the assistant remembers, newest first, from the `memories`
+table: its `kind`, its `content`, and when it was created.
+
+`memories.source_message_id` records which message produced an entry.
+Where it is present, show that the memory came from a conversation. The
+product rule is that memory is transparent — the user should be able to
+tell why an entry exists. Deleting is out of scope for this task.
+
+The table will be empty until the Memory Engine lands. Build the empty
+state as a real state, not an afterthought: it is what the user sees
+today.
+
+### API keys — display only, no storage
+
+Read this twice.
+
+- **Never render a stored key in full.** Masked only: `nvapi-••••3f2a`,
+  at most the last four characters.
+- **Never log a key**, never put one in a URL, never in `localStorage`.
+- A key input is `type="password"` with `autocomplete="off"`.
+- **Do not build a save.** There is no secure place to put a user-supplied
+  key yet. Render the section against seeded masked values and omit the
+  save control. A fake save that appears to store a secret is worse than
+  no section at all.
+
+If any requirement here seems to conflict with these rules, stop and
+report rather than resolving it yourself.
 
 ## Interaction
 
-Toggles and selects update local state and are visually immediate.
-Nothing persists — same rule as the other tasks. Do not fake persistence.
+Saving is explicit per section, not a global save button: a user who
+changes one toggle should not be made to hunt for a save at the bottom of
+the page. Show that a change was saved; do not leave them guessing.
 
 Every toggle needs an accessible name and a state readable without
 colour.
 
 ## Acceptance criteria
 
-1. `/ajustes` renders all five sections with seeded data.
-2. In-page navigation moves between sections and shows which is active.
-3. API keys appear masked; no full key exists anywhere in the DOM,
-   the source, or the console.
-4. No secret is written to `localStorage`, a URL, or a log.
-5. Toggles and selects are keyboard operable with visible focus, and
-   their state is readable without colour.
-6. Every control has an accessible name.
-7. Layout works at 375 px and 1280 px.
-8. UI copy in Spanish with correct accents; code and comments English.
+1. `/ajustes` renders all five sections for the signed-in user.
+2. Profile name and focus save and survive a reload.
+3. Tone, language and proactive suggestions save and survive a reload.
+4. The four privacy toggles save and survive a reload.
+5. The memory section lists entries, and shows a real empty state while
+   the table is empty.
+6. API keys appear masked; no full key exists in the DOM, the source or
+   the console, and there is no save control.
+7. No query filters by `user_id`.
+8. In-page navigation moves between sections and shows which is active.
+9. Every control is keyboard operable with a visible focus ring, and its
+   state is readable without colour.
+10. Layout works at 375 px and 1280 px.
+11. UI copy in Spanish with correct accents; code and comments English.
 
 ## Verification required
 
@@ -122,17 +151,21 @@ pnpm run lint
 pnpm run build
 ```
 
-Paste the real output. Then `pnpm dev`, open
-`http://localhost:3000/ajustes` and confirm, listing what you did:
+Paste the real output. Then `pnpm dev`, create an account if you do not
+have one, open `http://localhost:3000/ajustes` and confirm, listing what
+you actually did:
 
-- all five sections render
-- section navigation works
+- each of the four persisting sections: change it, reload, confirm it held
+- the memory section's empty state
 - **inspect the DOM and confirm no full API key is present**
-- every toggle is reachable and operable by keyboard alone
+- every control reachable and operable by keyboard alone
 - the 375 px viewport
+
+Reloading is the test that matters. A value that changes on screen but
+does not survive a reload has not been saved.
 
 ## Out of scope
 
-Database, authentication flows themselves, saving anything, deleting
-memory entries, model selection, billing, and any change to the chat, the
-AI layer or the dashboard.
+Authentication flows, storing API keys, deleting memories, model
+selection, billing, account deletion, and any change to the chat, the AI
+layer, the dashboard or the Supabase clients.
