@@ -130,10 +130,26 @@ function MobileNav() {
   );
 }
 
+/** Routes that render without the shell. A signed-out person has exactly
+    one task, and a sidebar full of destinations they cannot reach is a
+    way to fail at it.
+
+    Path-based rather than structural because `app/metas` is being edited
+    in parallel; once that lands, this moves to an `app/(auth)` route
+    group and this list disappears. */
+const BARE_ROUTES = ["/entrar", "/crear-cuenta", "/recuperar", "/nueva-clave"];
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { sidebarCollapsed, toggleSidebar, setPaletteOpen, paletteOpen } = useUiStore();
   const reduce = useReducedMotion();
+  const pathname = usePathname();
+  const bare = BARE_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+
+  // Hooks run before this branch: an early return above them would change
+  // hook order between renders.
   useHotkey("k", () => setPaletteOpen(!paletteOpen));
+
+  if (bare) return <>{children}</>;
 
   return (
     <div className="flex h-dvh overflow-hidden">
