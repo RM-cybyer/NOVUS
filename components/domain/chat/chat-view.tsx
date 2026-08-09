@@ -11,6 +11,7 @@ import type {
 } from "@/lib/chat/types";
 import type { ChatTurn } from "@/lib/chat/prompt";
 import { streamChat } from "@/lib/chat/client";
+import { ConversationPanel } from "./conversation-panel";
 import { ChatMessageBubble } from "./chat-messages";
 import { ChatInput } from "./chat-input";
 import { ScrollArea } from "@/components/primitives/scroll-area";
@@ -104,14 +105,26 @@ function upsertAssistant(
   return next;
 }
 
-export function ChatView() {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+export function ChatView({
+  conversationId: initialConversationId,
+  initialMessages = [],
+}: {
+  /** Absent when starting a new conversation. */
+  conversationId?: string;
+  /** History loaded on the server for an existing conversation. */
+  initialMessages?: ChatMessage[];
+} = {}) {
+  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isReasoning, setIsReasoning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showSuggestions, setShowSuggestions] = useState(true);
+  const [showSuggestions, setShowSuggestions] = useState(initialMessages.length === 0);
+  const [panelOpen, setPanelOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /* Held in a ref rather than state: a new conversation's id arrives
+     mid-stream and must reach the next request without re-rendering. */
+  const conversationRef = useRef<string | undefined>(initialConversationId);
   const reduce = useReducedMotion() ?? false;
 
   // Abort an in-flight response if the view unmounts mid-stream.
@@ -151,7 +164,10 @@ export function ChatView() {
       let streamError: string | null = null;
 
       try {
-        for await (const chunk of streamChat(turns, controller.signal)) {
+        for await (const chunk of streamChat(turns, {
+          conversationId: conversationRef.current,
+          signal: controller.signal,
+        })) {
           if (chunk.type === "reasoning") {
             // Only a signal that thinking is underway; the trace itself is
             // deliberately not rendered.
@@ -162,6 +178,9 @@ export function ChatView() {
             setMessages((prev) => upsertAssistant(prev, assistantId, { content }));
           } else if (chunk.type === "done") {
             metadata = chunk.metadata;
+            // First turn of a new conversation: adopt the id the server
+            // created so the next turn lands in the same thread.
+            if (chunk.conversationId) conversationRef.current = chunk.conversationId;
           } else {
             streamError = chunk.error;
           }
@@ -215,16 +234,21 @@ export function ChatView() {
 
   return (
     <div className="flex h-full flex-col">
+      <ConversationPanel
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+        activeId={conversationRef.current}
+      />
+
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-(--color-border) bg-(--color-bg-warm) px-4 py-3">
         <div className="flex items-center gap-3">
-          <motion.div
-            initial={reduce ? false : { opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}
-            className="flex size-9 items-center justify-center rounded-(--radius-xl) bg-(--color-accent)/10"
+          <button
+            onClick={() => setPanelOpen(true)}
+            aria-label="Ver conversaciones"
+            className="flex size-9 items-center justify-center rounded-(--radius-xl) bg-(--color-accent)/10 transition-colors hover:bg-(--color-accent)/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent-soft)"
           >
             <Sparkles className="size-5 text-(--color-accent)" aria-hidden />
-          </motion.div>
+          </button>
           <div>
             <h1 className="font-display text-lg font-semibold tracking-(--letter-spacing-title) text-(--color-text-primary)">
               Novus

@@ -5,7 +5,7 @@ import type { ChatTurn } from "./prompt";
 type WireFrame =
   | { type: "delta"; delta: string }
   | { type: "reasoning"; delta: string }
-  | { type: "done"; metadata?: ChatMessageMetadata }
+  | { type: "done"; metadata?: ChatMessageMetadata; conversationId?: string | null }
   | { type: "error"; error: string };
 
 async function readErrorMessage(response: Response): Promise<string> {
@@ -22,13 +22,18 @@ async function readErrorMessage(response: Response): Promise<string> {
     The API key never reaches the browser: it lives only in the route. */
 export async function* streamChat(
   turns: ChatTurn[],
-  signal?: AbortSignal,
+  options: { conversationId?: string; signal?: AbortSignal } = {},
 ): AsyncGenerator<ChatStreamChunk> {
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages: turns }),
-    signal,
+    // conversationId is omitted on the first turn; the route creates the
+    // conversation and returns its id in the done frame.
+    body: JSON.stringify({
+      messages: turns,
+      ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+    }),
+    signal: options.signal,
   });
 
   if (!response.ok) {
@@ -75,7 +80,11 @@ export async function* streamChat(
         } else if (frame.type === "reasoning") {
           yield { type: "reasoning", delta: frame.delta };
         } else if (frame.type === "done") {
-          yield { type: "done", metadata: frame.metadata };
+          yield {
+            type: "done",
+            metadata: frame.metadata,
+            conversationId: frame.conversationId ?? undefined,
+          };
         } else if (frame.type === "error") {
           yield { type: "error", error: frame.error };
         }

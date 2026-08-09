@@ -111,7 +111,14 @@ export type ChatStreamChunk =
   /** Thinking tokens from a reasoning model, streamed so the UI can show
       progress. Never part of the answer shown to the user. */
   | { type: "reasoning"; delta: string; messageId?: string }
-  | { type: "done"; messageId?: string; metadata?: ChatMessageMetadata }
+  /** `conversationId` arrives on the first turn of a new conversation,
+      when the server has just created it. */
+  | {
+      type: "done";
+      messageId?: string;
+      metadata?: ChatMessageMetadata;
+      conversationId?: string;
+    }
   | { type: "error"; error: string };
 
 export interface SendMessageRequest {
