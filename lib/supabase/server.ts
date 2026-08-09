@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { supabaseEnv } from "./env";
+import type { Database } from "./database.types";
 
 /** Supabase client for server components, route handlers and server
     actions. Reads and writes the session cookies.
@@ -12,7 +13,7 @@ export async function createClient() {
   const cookieStore = await cookies();
   const { url, publishableKey } = supabaseEnv();
 
-  return createServerClient(url, publishableKey, {
+  return createServerClient<Database>(url, publishableKey, {
     cookies: {
       getAll() {
         return cookieStore.getAll();

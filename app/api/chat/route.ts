@@ -2,8 +2,8 @@ import { z } from "zod";
 import { AIService } from "@/services/ai";
 import { AIProviderError, type ErrorCategory } from "@/services/ai/errors";
 import { buildProviderConfig, isAIConfigured, loadAIConfig } from "@/lib/ai/config";
-import { buildChatRequest, dashboardToChatContext } from "@/lib/chat/prompt";
-import { getDashboardSnapshot } from "@/lib/dashboard/demo-data";
+import { buildChatRequest } from "@/lib/chat/prompt";
+import { buildUserContext } from "@/lib/context/user-context";
 import { getUser } from "@/lib/supabase/server";
 
 /** Node runtime: the NIM adapter uses fetch streaming and a timeout that
@@ -95,8 +95,11 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const snapshot = await getDashboardSnapshot();
-  const modelRequest = buildChatRequest(parsed.data.messages, dashboardToChatContext(snapshot));
+  // Real data for the signed-in user, gated by their privacy settings.
+  // Row level security scopes every query, so this can only ever assemble
+  // the caller's own context.
+  const context = await buildUserContext();
+  const modelRequest = buildChatRequest(parsed.data.messages, context);
 
   const ai = new AIService({ providerConfig: { nim: buildProviderConfig("nim", config) } });
 
