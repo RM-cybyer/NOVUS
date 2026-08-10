@@ -10,7 +10,11 @@ import { AI_LANGUAGES, AI_TONES } from "./types";
     thrown errors reaching the UI.
 
     None of the updates filters by user_id: row level security already
-    narrows each one to the signed-in user's single row. */
+    narrows each one to the signed-in user's single row. PostgREST
+    sessions do load safeupdate, which rejects an UPDATE without any
+    WHERE clause, so each update carries a tautological created_at
+    condition — it can never exclude the user's row, and RLS alone
+    still decides which row that is. */
 
 export interface SettingsFormState {
   error?: string;
@@ -47,6 +51,7 @@ export async function updateProfile(
   const { data, error } = await supabase
     .from("profiles")
     .update({ name, focus, updated_at: new Date().toISOString() })
+    .not("created_at", "is", null)
     .select("id");
 
   // No row touched means no session or no provisioned profile; either
@@ -77,6 +82,7 @@ export async function updateAiPreferences(
       proactive_suggestions: formData.get("proactive") === "on",
       updated_at: new Date().toISOString(),
     })
+    .not("created_at", "is", null)
     .select("user_id");
 
   if (error || !data?.length) return { error: SAVE_ERROR };
@@ -100,6 +106,7 @@ export async function updatePrivacy(
       use_memory: formData.get("use_memory") === "on",
       updated_at: new Date().toISOString(),
     })
+    .not("created_at", "is", null)
     .select("user_id");
 
   if (error || !data?.length) return { error: SAVE_ERROR };
