@@ -6,6 +6,7 @@ import type { ExecutionMetadata } from "@/services/ai/types";
 import { buildChatRequest } from "@/lib/chat/prompt";
 import { buildUserContext } from "@/lib/context/user-context";
 import { appendMessage, ensureConversation } from "@/lib/chat/repository";
+import { rememberExchange } from "@/lib/memory/engine";
 import { createClient, getUser } from "@/lib/supabase/server";
 
 /** Node runtime: the NIM adapter uses fetch streaming and a timeout that
@@ -202,8 +203,10 @@ export async function POST(request: Request): Promise<Response> {
         // Written after the stream, because only now is the full answer
         // known. A partial answer is still worth keeping: the user saw it,
         // so it must survive a reload.
+        let assistantMessageId: string | null = null;
+
         if (conversationId && answer.trim()) {
-          await appendMessage(supabase, {
+          assistantMessageId = await appendMessage(supabase, {
             conversationId,
             userId: user.id,
             role: "assistant",
@@ -224,8 +227,21 @@ export async function POST(request: Request): Promise<Response> {
           });
         }
 
+        // The user has their answer; close before doing anything else so
+        // the connection is not held open by work they are not waiting on.
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
+
+        // Extraction runs after the close, on the same request. It can
+        // only ever add memory, never change the answer, and it swallows
+        // its own failures, so nothing here can reach the user.
+        if (conversationId && answer.trim() && latestTurn?.role === "user") {
+          await rememberExchange(supabase, user.id, {
+            userMessage: latestTurn.content,
+            assistantMessage: answer,
+            sourceMessageId: assistantMessageId,
+          });
+        }
       }
     },
   });
