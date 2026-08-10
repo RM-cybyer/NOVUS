@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { AIService } from "@/services/ai";
 import { AIProviderError, type ErrorCategory } from "@/services/ai/errors";
@@ -13,6 +14,12 @@ import { createClient, getUser } from "@/lib/supabase/server";
     both behave predictably here. */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** A reasoning model with a 4k thinking budget regularly runs past the
+    default serverless limit, which would cut the stream mid-answer in
+    production while working fine locally. 60s is the ceiling on Vercel's
+    Hobby plan and safe on the paid ones. */
+export const maxDuration = 60;
 
 const RequestBody = z.object({
   messages: z
@@ -232,15 +239,22 @@ export async function POST(request: Request): Promise<Response> {
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
 
-        // Extraction runs after the close, on the same request. It can
-        // only ever add memory, never change the answer, and it swallows
-        // its own failures, so nothing here can reach the user.
+        // Extraction is scheduled with after() rather than awaited here.
+        // A serverless host is free to freeze the function once the
+        // response finishes, so awaiting it after the close worked in
+        // development and would have silently stopped learning anything
+        // in production. after() keeps the invocation alive for it.
+        //
+        // It can only ever add memory, never change the answer, and it
+        // swallows its own failures, so nothing here reaches the user.
         if (conversationId && answer.trim() && latestTurn?.role === "user") {
-          await rememberExchange(supabase, user.id, {
-            userMessage: latestTurn.content,
-            assistantMessage: answer,
-            sourceMessageId: assistantMessageId,
-          });
+          after(
+            rememberExchange(supabase, user.id, {
+              userMessage: latestTurn.content,
+              assistantMessage: answer,
+              sourceMessageId: assistantMessageId,
+            }),
+          );
         }
       }
     },
