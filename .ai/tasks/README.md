@@ -40,7 +40,8 @@ existing answers real.
 |---|---|---|---|
 | TASK-01 | Goals | Done, PR #1 | `lib/goals/types.ts` |
 | TASK-02 | Financial Hub | Done, PR #2 | `lib/finance/types.ts` |
-| TASK-03 | Settings | **Ready** | `profiles` + `user_settings` tables |
+| TASK-03 | Settings | Done, PR #3 | `profiles` + `user_settings` tables |
+| TASK-05 | Memory surface | **Ready** | `lib/memory/types.ts` |
 | TASK-04 | Projects | Optional. Cut first if time runs short | `lib/projects/types.ts` |
 
 Claude Code's own work — Supabase project, schema, RLS, authentication,
