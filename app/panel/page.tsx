@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getDashboardSnapshot } from "@/lib/dashboard/demo-data";
+import { getDashboardSnapshot } from "@/lib/dashboard/queries";
 import { DashboardView } from "@/components/domain/dashboard/dashboard-view";
 
 export const metadata: Metadata = {

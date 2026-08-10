@@ -1,5 +1,4 @@
 import type { ModelRequest } from "@/services/ai/types";
-import type { DashboardSnapshot } from "@/lib/dashboard/types";
 import type { ChatContext } from "./types";
 
 /** Wire format for a turn sent to /api/chat. Deliberately smaller than
@@ -13,35 +12,10 @@ export interface ChatTurn {
     Keeps prompt cost bounded until real summarization exists. */
 export const MAX_HISTORY_TURNS = 10;
 
-/** Project the dashboard snapshot into the chat's context shape.
-    INTEGRATION SEAM: when Supabase replaces demo-data, only the snapshot
-    provider changes -- this mapping stays. */
-export function dashboardToChatContext(snapshot: DashboardSnapshot): ChatContext {
-  return {
-    userProfile: { name: snapshot.userName, focus: snapshot.focus },
-    activeGoals: snapshot.goals.map((g) => ({
-      id: g.id,
-      name: g.name,
-      target: g.target,
-      saved: g.saved,
-      deadlineLabel: g.deadlineLabel,
-      atRisk: g.atRisk,
-    })),
-    financialSummary: {
-      income: snapshot.finance.income,
-      expenses: snapshot.finance.expenses,
-      cashFlow: snapshot.finance.cashFlow,
-      savingsRate: snapshot.finance.savingsRate,
-    },
-    upcomingEvents: snapshot.agenda.map((a) => ({
-      id: a.id,
-      title: a.title,
-      timeLabel: a.timeLabel,
-      kind: a.kind,
-    })),
-    recentMemories: snapshot.memories.map((m) => ({ kind: m.kind, text: m.text })),
-  };
-}
+/* dashboardToChatContext lived here: it projected the demo snapshot into
+   the chat's context shape. The chat now builds its context from the
+   database through lib/context/user-context.ts, and the dashboard reads
+   the same tables, so the mapping had nothing left to map. */
 
 const IDENTITY = [
   "Eres Novus, un AI Operating System para la vida, las finanzas y los negocios.",

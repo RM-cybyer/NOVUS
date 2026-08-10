@@ -3,26 +3,28 @@
 import dynamic from "next/dynamic";
 import type { DashboardSnapshot } from "@/lib/dashboard/types";
 import { GreetingHeader, AiBriefingCard } from "./briefing";
-import { PrioritiesCard, GoalsCard } from "./planning";
+import { GoalsCard, RecentConversationsCard } from "./planning";
 import { FinanceOverviewCard } from "./finance";
-import { AgendaCard } from "./agenda";
 import { QuickActions } from "./quick-actions";
 import { Skeleton } from "@/components/primitives/skeleton";
 
 /* Below-the-fold sections load lazily to keep the first paint light. */
 const sectionFallback = <Skeleton className="h-40 w-full rounded-(--radius-2xl)" />;
-const BusinessCard = dynamic(() => import("./finance").then((m) => m.BusinessCard), {
-  loading: () => sectionFallback,
-});
-const MemoryInsightsCard = dynamic(() => import("./awareness").then((m) => m.MemoryInsightsCard), {
-  loading: () => sectionFallback,
-});
-const NotificationsCard = dynamic(() => import("./awareness").then((m) => m.NotificationsCard), {
+
+const MemoryInsightsCard = dynamic(
+  () => import("./awareness").then((m) => m.MemoryInsightsCard),
+  { loading: () => sectionFallback },
+);
+const ActivityCard = dynamic(() => import("./awareness").then((m) => m.ActivityCard), {
   loading: () => sectionFallback,
 });
 
 /** Mission Control. Mobile-first single column; two columns from lg
-    (primary decisions left, awareness right). */
+    (decisions left, awareness right).
+
+    Every section is backed by a real table. The sections that had no
+    data source -- priorities, agenda, business, notifications -- were
+    removed with the demo provider rather than kept on invented numbers. */
 export function DashboardView({ data }: { data: DashboardSnapshot }) {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-6 md:gap-5">
@@ -31,15 +33,13 @@ export function DashboardView({ data }: { data: DashboardSnapshot }) {
 
       <div className="grid grid-cols-1 items-start gap-4 md:gap-5 lg:grid-cols-[3fr_2fr]">
         <div className="flex min-w-0 flex-col gap-4 md:gap-5">
-          <PrioritiesCard tasks={data.priorities} delay={0.12} />
-          <AgendaCard items={data.agenda} delay={0.15} />
+          <GoalsCard goals={data.goals} delay={0.12} />
           <FinanceOverviewCard finance={data.finance} delay={0.18} />
-          <BusinessCard business={data.business} delay={0.24} />
         </div>
         <div className="flex min-w-0 flex-col gap-4 md:gap-5">
-          <GoalsCard goals={data.goals} delay={0.15} />
-          <MemoryInsightsCard memories={data.memories} suggested={data.suggestedMemory} delay={0.21} />
-          <NotificationsCard notifications={data.notifications} delay={0.27} />
+          <RecentConversationsCard conversations={data.recentConversations} delay={0.15} />
+          <MemoryInsightsCard memories={data.memories} delay={0.21} />
+          <ActivityCard items={data.activity} delay={0.24} />
         </div>
       </div>
 
