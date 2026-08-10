@@ -1,4 +1,4 @@
-# Task specifications
+﻿# Task specifications
 
 One file per task, written to be handed to an agent without further
 conversation. Every task states its scope, the exact files it may touch,
@@ -41,7 +41,8 @@ existing answers real.
 | TASK-01 | Goals | Done, PR #1 | `lib/goals/types.ts` |
 | TASK-02 | Financial Hub | Done, PR #2 | `lib/finance/types.ts` |
 | TASK-03 | Settings | Done, PR #3 | `profiles` + `user_settings` tables |
-| TASK-05 | Memory surface | **Ready** | `lib/memory/types.ts` |
+| TASK-05 | Memory surface | Done, PR #4 | `lib/memory/types.ts` |
+| TASK-06 | Finance persistence | **Ready — blocking** | `lib/finance/types.ts` |
 | TASK-04 | Projects | Optional. Cut first if time runs short | `lib/projects/types.ts` |
 
 Claude Code's own work — Supabase project, schema, RLS, authentication,
