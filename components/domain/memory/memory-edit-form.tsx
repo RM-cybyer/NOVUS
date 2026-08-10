@@ -74,9 +74,10 @@ export function MemoryEditForm({
       }
       setFieldErrors({});
       setNotice(result.notice ?? "Recuerdo guardado");
-      // Brief pause so the confirmation is readable before the row
-      // collapses back to the read view with the refreshed values.
-      window.setTimeout(() => onSaved(), 800);
+      // Stay in the form so the confirmation is readable; Cancel / Escape
+      // returns to the read view, which already holds the refreshed values
+      // via revalidatePath.
+      onSaved();
     });
   }
 

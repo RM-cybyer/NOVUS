@@ -63,7 +63,9 @@ export function MemoryItem({
         <MemoryEditForm
           memory={memory}
           onCancel={() => setEditing(false)}
-          onSaved={() => setEditing(false)}
+          onSaved={() => {
+            /* Stay open so "Recuerdo guardado" is readable; Cancel exits. */
+          }}
         />
       </li>
     );
