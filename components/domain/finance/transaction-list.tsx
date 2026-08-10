@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { createTransaction } from "@/lib/finance/actions";
 import { ArrowLeftRight, Plus } from "lucide-react";
 import type { Category, Transaction, TransactionKind } from "@/lib/finance/types";
 import { Button } from "@/components/primitives/button";
@@ -19,9 +20,8 @@ const KIND_FILTERS: { value: KindFilter; label: string }[] = [
 ];
 
 /** The month's transactions: kind and category filters, date groups
-    (most recent first) and the recording form. A created transaction
-    is not persisted yet - the seam in lib/finance/demo-data.ts
-    documents why. */
+    (most recent first) and the recording form. Creates go through the
+    server action; the list re-renders from the row after revalidation. */
 export function TransactionList({
   transactions,
   categories,
@@ -34,6 +34,8 @@ export function TransactionList({
   const [categoryFilter, setCategoryFilter] = useState("todas");
   const [creating, setCreating] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
 
   const categoriesById = new Map(categories.map((c) => [c.id, c]));
 
@@ -81,6 +83,15 @@ export function TransactionList({
         </p>
       )}
 
+      {error && (
+        <p
+          role="alert"
+          className="rounded-(--radius-lg) border border-(--color-danger-border) bg-(--color-danger-soft) px-3.5 py-2.5 text-[13px] text-(--color-danger-text)"
+        >
+          {error}
+        </p>
+      )}
+
       {creating && (
         <Card>
           <h3 className="mb-4 font-display text-[15px] font-semibold text-(--color-text-primary)">
@@ -88,9 +99,21 @@ export function TransactionList({
           </h3>
           <TransactionForm
             categories={categories}
-            onSubmit={() => {
-              setCreating(false);
-              setConfirmation("Movimiento registrado. Aparecerá en la lista cuando conectemos tu cuenta.");
+            pending={saving}
+            onSubmit={(input) => {
+              setError(null);
+              startSaving(async () => {
+                const result = await createTransaction(input);
+                if (result.error || result.fieldErrors) {
+                  setError(result.error ?? "Revisa los datos del movimiento.");
+                  return;
+                }
+                // The server action revalidates /movimientos, so the new
+                // row arrives with the next render rather than being
+                // pushed into local state where it could drift.
+                setCreating(false);
+                setConfirmation("Movimiento registrado.");
+              });
             }}
             onCancel={() => setCreating(false)}
           />

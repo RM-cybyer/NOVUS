@@ -49,10 +49,14 @@ export function TransactionForm({
   categories,
   onSubmit,
   onCancel,
+  pending = false,
 }: {
   categories: Category[];
   onSubmit: (input: CreateTransactionInput) => void;
   onCancel: () => void;
+  /** True while the server action runs. Disables submit so a slow save
+      cannot be fired twice. */
+  pending?: boolean;
 }) {
   const idPrefix = useId();
   const [kind, setKind] = useState<TransactionKind>("gasto");
@@ -204,8 +208,8 @@ export function TransactionForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm">
-          Registrar movimiento
+        <Button type="submit" size="sm" disabled={pending}>
+          {pending ? "Guardando..." : "Registrar movimiento"}
         </Button>
         <Button type="button" size="sm" variant="secondary" onClick={onCancel}>
           Cancelar
