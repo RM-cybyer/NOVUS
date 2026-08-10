@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getCategories, getOverview, getTransactions } from "@/lib/finance/demo-data";
+import { getCategories, getOverview, getTransactions } from "@/lib/finance/queries";
 import { OverviewSummary } from "@/components/domain/finance/overview-summary";
 import { CategoryBreakdown } from "@/components/domain/finance/category-breakdown";
 import { TransactionList } from "@/components/domain/finance/transaction-list";
