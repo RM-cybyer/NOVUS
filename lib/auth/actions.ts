@@ -36,6 +36,26 @@ function safeNext(raw: FormDataEntryValue | null): string | null {
   return raw;
 }
 
+/** Turn a thrown infrastructure error into something the user can act on.
+
+    Without this, a missing environment variable reached the error
+    boundary as "Algo salió mal", which is the least useful thing a
+    deployment can say: it looks identical to a bug in the form, so the
+    person debugging it starts in the wrong place.
+
+    The message names the cause without leaking a value. It is logged in
+    full server-side. */
+function describeInfrastructureFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("[auth] request failed", error);
+
+  if (message.includes("Supabase is not configured")) {
+    return "Novus no está conectado a su base de datos. Faltan las variables de entorno de Supabase en este despliegue.";
+  }
+
+  return "No pudimos completar la operación. Intenta de nuevo en un momento.";
+}
+
 async function siteOrigin(): Promise<string> {
   const headerList = await headers();
   const host = headerList.get("host") ?? "localhost:3000";
@@ -63,15 +83,22 @@ export async function signIn(
     return { fieldErrors, values };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-
-  if (error) {
+  // The try wraps only the call, never the redirect below: redirect()
+  // works by throwing, and catching it would turn a successful sign-in
+  // into a silent failure.
+  let failed: string | null = null;
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     // Deliberately does not distinguish "no such account" from "wrong
     // password": telling them apart hands an attacker a way to discover
     // which emails are registered.
-    return { error: "Correo o contraseña incorrectos", values };
+    if (error) failed = "Correo o contraseña incorrectos";
+  } catch (error) {
+    failed = describeInfrastructureFailure(error);
   }
+
+  if (failed) return { error: failed, values };
 
   revalidatePath("/", "layout");
   redirect(safeNext(formData.get("siguiente")) ?? "/");
@@ -105,19 +132,24 @@ export async function signUp(
     return { fieldErrors, values };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      // Read by the handle_new_user trigger to seed the profile.
-      data: { name },
-      emailRedirectTo: `${await siteOrigin()}/auth/callback`,
-    },
-  });
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        // Read by the handle_new_user trigger to seed the profile.
+        data: { name },
+        emailRedirectTo: `${await siteOrigin()}/auth/callback`,
+      },
+    });
 
-  if (error) {
-    return { error: "No pudimos crear la cuenta. Intenta de nuevo.", values };
+    if (error) {
+      console.error("[auth] signUp rejected", error.message);
+      return { error: "No pudimos crear la cuenta. Intenta de nuevo.", values };
+    }
+  } catch (error) {
+    return { error: describeInfrastructureFailure(error), values };
   }
 
   // Says what happens next. "Cuenta creada" alone leaves the user staring
