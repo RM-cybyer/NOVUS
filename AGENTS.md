@@ -72,7 +72,24 @@ non-null assertion.
 - **Secrets.** Never commit a key. Server-side environment variables
   only; nothing sensitive reaches a client component.
 - **Data access.** Server-side. A client component never queries the
-  database directly.
+  database directly: reads in server components, writes in server actions.
+
+## Row level security
+
+RLS is the security boundary. Every table is scoped to the signed-in user
+by policy, so a row a query returns is a row the caller owns.
+
+**Never substitute a manual filter for that boundary**, and never assume a
+query is safe because you added a `user_id` check.
+
+Filtering by primary key on top of RLS is fine, and for writes it is
+required: PostgREST rejects an `UPDATE` or `DELETE` with no `WHERE`
+clause. Use the key — `.eq("id", user.id)` on `profiles`,
+`.eq("user_id", user.id)` on `user_settings` — rather than a tautological
+condition that satisfies the parser without saying what it means.
+
+After a write, confirm a row was actually touched (`.select()` and check
+the result) instead of reporting success on the absence of an error.
 
 ## Git
 
