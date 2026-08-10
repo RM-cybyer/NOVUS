@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { createGoal } from "@/lib/goals/actions";
 import { Plus, Target } from "lucide-react";
 import type { Goal, GoalStatus } from "@/lib/goals/types";
 import { Button } from "@/components/primitives/button";
@@ -27,6 +28,8 @@ export function GoalList({ goals }: { goals: Goal[] }) {
   const [filter, setFilter] = useState<StatusFilter>("todas");
   const [creating, setCreating] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
 
   const visible = filter === "todas" ? goals : goals.filter((g) => g.status === filter);
   const activeCount = goals.filter((g) => g.status === "activa").length;
@@ -65,15 +68,36 @@ export function GoalList({ goals }: { goals: Goal[] }) {
         </p>
       )}
 
+      {error && (
+        <p
+          role="alert"
+          className="rounded-(--radius-lg) border border-(--color-danger-border) bg-(--color-danger-soft) px-3.5 py-2.5 text-[13px] text-(--color-danger-text)"
+        >
+          {error}
+        </p>
+      )}
+
       {creating && (
         <Card>
           <h2 className="mb-4 font-display text-[17px] font-semibold text-(--color-text-primary)">
             Nueva meta
           </h2>
           <GoalForm
-            onSubmit={() => {
-              setCreating(false);
-              setConfirmation("Meta creada. Aparecerá en la lista cuando conectemos tu cuenta.");
+            pending={saving}
+            onSubmit={(input) => {
+              setError(null);
+              startSaving(async () => {
+                const result = await createGoal(input);
+                if (result.error || result.fieldErrors) {
+                  setError(result.error ?? "Revisa los datos de la meta.");
+                  return;
+                }
+                // The server action revalidates /metas, so the new goal
+                // arrives with the next render rather than being pushed
+                // into local state where it could drift from the row.
+                setCreating(false);
+                setConfirmation("Meta creada.");
+              });
             }}
             onCancel={() => setCreating(false)}
           />

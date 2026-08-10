@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { getGoals } from "@/lib/goals/demo-data";
+﻿import type { Metadata } from "next";
+import { getGoals } from "@/lib/goals/queries";
 import { GoalList } from "@/components/domain/goals/goal-list";
 
 export const metadata: Metadata = {

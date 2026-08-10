@@ -50,11 +50,15 @@ export function GoalForm({
   goal,
   onSubmit,
   onCancel,
+  pending = false,
 }: {
   /** When present the form edits this goal instead of creating one. */
   goal?: Goal;
   onSubmit: (input: CreateGoalInput) => void;
   onCancel: () => void;
+  /** True while the server action runs. Disables submit so a slow save
+      cannot be fired twice. */
+  pending?: boolean;
 }) {
   const idPrefix = useId();
   const [name, setName] = useState(goal?.name ?? "");
@@ -197,8 +201,8 @@ export function GoalForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm">
-          {goal ? "Guardar cambios" : "Crear meta"}
+        <Button type="submit" size="sm" disabled={pending}>
+          {pending ? "Guardando..." : goal ? "Guardar cambios" : "Crear meta"}
         </Button>
         <Button type="button" size="sm" variant="secondary" onClick={onCancel}>
           Cancelar

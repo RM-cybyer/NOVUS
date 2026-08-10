@@ -99,12 +99,11 @@ export async function buildUserContext(): Promise<ChatContext> {
   }
 
   const [goalsResult, txResult, memoriesResult] = await Promise.all([
+    // Not ordered by priority in SQL: the column stores Spanish words,
+    // and ordering by them alphabetically gives alta, baja, media. The
+    // sort below is by risk anyway, which matters more here.
     settings.use_goals
-      ? supabase
-          .from("goals")
-          .select("*")
-          .eq("status", "activa")
-          .order("priority", { ascending: true })
+      ? supabase.from("goals").select("*").eq("status", "activa")
       : Promise.resolve({ data: null }),
 
     settings.use_finances

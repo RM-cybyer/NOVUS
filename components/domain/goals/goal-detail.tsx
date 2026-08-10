@@ -1,6 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  addProgress,
+  setGoalPriority,
+  setGoalStatus,
+  updateGoal,
+} from "@/lib/goals/actions";
 import Link from "next/link";
 import { ArrowLeft, PartyPopper, Pencil, TriangleAlert } from "lucide-react";
 import {
@@ -36,34 +43,53 @@ const selectClass =
 /** The /metas/[id] surface. Edits, status changes and progress live in
     component state only: there is no persistence yet, and faking it
     would hide integration bugs (see the seam in lib/goals/demo-data.ts). */
-export function GoalDetail({ goal: initialGoal }: { goal: Goal }) {
+export function GoalDetail({ goal }: { goal: Goal }) {
   const idPrefix = useId();
-  const [goal, setGoal] = useState(initialGoal);
   const [editing, setEditing] = useState(false);
   const [justCompleted, setJustCompleted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  const router = useRouter();
 
   const pct = Math.round(goalProgress(goal) * 100);
   const atRisk = isGoalAtRisk(goal);
   const priority = PRIORITY_META[goal.priority];
 
+  /* Every mutation goes to the server and the row is re-read, rather than
+     being mirrored into local state. Local state would show a value the
+     database might have rejected, and would drift from the panel and the
+     chat, which read the same row. */
+  function run(action: () => Promise<{ error?: string }>, after?: () => void) {
+    setError(null);
+    startSaving(async () => {
+      const result = await action();
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      after?.();
+      router.refresh();
+    });
+  }
+
   function applyProgress(delta: number) {
     const next = Math.max(0, goal.current + delta);
-    if (goal.current < goal.target && next >= goal.target) setJustCompleted(true);
-    setGoal({ ...goal, current: next, updatedAt: Date.now() });
+    const completes = goal.current < goal.target && next >= goal.target;
+    run(() => addProgress(goal.id, delta), () => setJustCompleted(completes));
   }
 
   function applyEdit(input: CreateGoalInput) {
-    setGoal({ ...goal, ...input, updatedAt: Date.now() });
-    setEditing(false);
+    run(() => updateGoal(goal.id, input), () => setEditing(false));
   }
 
   function changeStatus(status: GoalStatus) {
-    setGoal({ ...goal, status, updatedAt: Date.now() });
-    if (status === "completada") setJustCompleted(false);
+    run(() => setGoalStatus(goal.id, status), () => {
+      if (status === "completada") setJustCompleted(false);
+    });
   }
 
   function changePriority(nextPriority: GoalPriority) {
-    setGoal({ ...goal, priority: nextPriority, updatedAt: Date.now() });
+    run(() => setGoalPriority(goal.id, nextPriority));
   }
 
   return (
@@ -104,7 +130,12 @@ export function GoalDetail({ goal: initialGoal }: { goal: Goal }) {
           <h2 className="mb-4 font-display text-[17px] font-semibold text-(--color-text-primary)">
             Editar meta
           </h2>
-          <GoalForm goal={goal} onSubmit={applyEdit} onCancel={() => setEditing(false)} />
+          <GoalForm
+            goal={goal}
+            pending={saving}
+            onSubmit={applyEdit}
+            onCancel={() => setEditing(false)}
+          />
         </Card>
       ) : (
         <>
@@ -226,9 +257,14 @@ export function GoalDetail({ goal: initialGoal }: { goal: Goal }) {
             </dl>
           </Card>
 
-          <p className="text-[11px] text-(--color-text-muted)">
-            Los cambios de esta vista son locales por ahora; se guardarán cuando conectemos tu cuenta.
-          </p>
+          {error && (
+            <p
+              role="alert"
+              className="rounded-(--radius-lg) border border-(--color-danger-border) bg-(--color-danger-soft) px-3.5 py-2.5 text-[13px] text-(--color-danger-text)"
+            >
+              {error}
+            </p>
+          )}
         </>
       )}
     </div>

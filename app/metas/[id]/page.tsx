@@ -1,6 +1,6 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getGoal } from "@/lib/goals/demo-data";
+import { getGoal } from "@/lib/goals/queries";
 import { GoalDetail } from "@/components/domain/goals/goal-detail";
 
 export const metadata: Metadata = { title: "Meta" };

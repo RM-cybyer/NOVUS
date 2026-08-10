@@ -1,4 +1,5 @@
 import type { ModelRequest } from "@/services/ai/types";
+import { goalProgress } from "@/lib/goals/types";
 import type { ChatContext } from "./types";
 
 /** Wire format for a turn sent to /api/chat. Deliberately smaller than
@@ -53,7 +54,10 @@ export function buildSystemPrompt(ctx?: ChatContext): string {
   if (ctx?.activeGoals?.length) {
     parts.push("Metas activas:");
     for (const g of ctx.activeGoals) {
-      const pct = g.target > 0 ? Math.round((g.saved / g.target) * 100) : 0;
+      // Clamped through the goals contract's helper. Computing it here
+      // let an over-completed goal reach the model as "127%", which the
+      // dashboard never shows, so the two disagreed about the same goal.
+      const pct = Math.round(goalProgress({ current: g.saved, target: g.target }) * 100);
       const risk = g.atRisk ? " [EN RIESGO]" : "";
       parts.push(
         `- ${g.name}: ${pct}% ($${g.saved.toLocaleString("es")} de ` +
