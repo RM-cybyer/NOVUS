@@ -1,5 +1,6 @@
-import { createClient } from "@/lib/supabase/server";
-import { savingsRate, type CategoryTotal, type FinanceOverview } from "@/lib/finance/types";
+﻿import { createClient } from "@/lib/supabase/server";
+import type { FinanceOverview } from "@/lib/finance/types";
+import { getOverview } from "@/lib/finance/queries";
 import type { Goal, GoalPriority, GoalStatus, GoalUnit } from "@/lib/goals/types";
 import type { Memory, MemoryKind } from "@/lib/memory/types";
 import { buildBriefing } from "./briefing";
@@ -27,11 +28,6 @@ const EMPTY_FINANCE: FinanceOverview = {
   trend: [],
 };
 
-function monthStart(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-}
-
 export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
   const supabase = await createClient();
 
@@ -53,7 +49,7 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
     };
   }
 
-  const [profileRes, goalsRes, txRes, catRes, memoriesRes, conversationsRes] =
+  const [profileRes, goalsRes, finance, memoriesRes, conversationsRes] =
     await Promise.all([
       supabase.from("profiles").select("name, focus").eq("id", user.id).maybeSingle(),
       supabase
@@ -61,11 +57,10 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
         .select("*")
         .order("updated_at", { ascending: false })
         .limit(LIMITS.goals),
-      supabase
-        .from("transactions")
-        .select("id, kind, amount, description, category_id, date, created_at")
-        .gte("date", monthStart()),
-      supabase.from("categories").select("id, name, kind, color_token, user_id, created_at"),
+      // The finance module owns this computation. The dashboard had its
+      // own copy that agreed with it today and would have drifted the
+      // first time either changed.
+      getOverview(),
       supabase
         .from("memories")
         .select("id, kind, content, source_message_id, created_at, updated_at")
@@ -109,10 +104,11 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
     }),
   );
 
-  const finance = buildFinance(txRes.data ?? [], catRes.data ?? []);
-
   const hasData =
-    goals.length > 0 || (txRes.data?.length ?? 0) > 0 || recentConversations.length > 0;
+    goals.length > 0 ||
+    finance.income > 0 ||
+    finance.expenses > 0 ||
+    recentConversations.length > 0;
 
   return {
     userName: profileRes.data?.name ?? "",
@@ -127,116 +123,28 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
   };
 }
 
-type TxRow = {
-  id: string;
-  kind: string;
-  amount: number;
-  description: string;
-  category_id: string;
-  date: string;
-  created_at: string;
-};
+/** One merged feed from three sources, newest first.
 
-type CatRow = {
-  id: string;
-  name: string;
-  kind: string;
-  color_token: string;
-  user_id: string;
-  created_at: string;
-};
-
-/** Totals are computed here rather than stored, so the dashboard and the
-    finance surface can never disagree about the same month. */
-function buildFinance(transactions: TxRow[], categories: CatRow[]): FinanceOverview {
-  if (transactions.length === 0) return EMPTY_FINANCE;
-
-  let income = 0;
-  let expenses = 0;
-  const expenseByCategory = new Map<string, number>();
-
-  for (const t of transactions) {
-    const amount = Number(t.amount);
-    if (t.kind === "ingreso") {
-      income += amount;
-      continue;
-    }
-    expenses += amount;
-    expenseByCategory.set(t.category_id, (expenseByCategory.get(t.category_id) ?? 0) + amount);
-  }
-
-  const categoryById = new Map(categories.map((c) => [c.id, c]));
-  const totals = [...expenseByCategory.entries()]
-    .map(([categoryId, total]) => {
-      const category = categoryById.get(categoryId);
-      if (!category) return null;
-      return {
-        category: {
-          id: category.id,
-          name: category.name,
-          kind: category.kind as "ingreso" | "gasto",
-          colorToken: category.color_token,
-        },
-        total,
-        share: 0,
-      } satisfies CategoryTotal;
-    })
-    .filter((entry): entry is CategoryTotal => entry !== null)
-    .sort((a, b) => b.total - a.total);
-
-  // Share is relative to the largest category, which is what drives bar
-  // widths in the UI.
-  const largest = totals[0]?.total ?? 0;
-  const byCategory = totals.map((entry) => ({
-    ...entry,
-    share: largest > 0 ? entry.total / largest : 0,
-  }));
-
-  return {
-    income,
-    expenses,
-    cashFlow: income - expenses,
-    savingsRate: savingsRate(income, expenses),
-    byCategory,
-    trend: buildTrend(transactions),
-  };
-}
-
-/** Cumulative cash flow across the month, oldest first, for the
-    sparkline. Eight buckets regardless of month length, so the shape is
-    comparable between months. */
-function buildTrend(transactions: TxRow[]): number[] {
-  const buckets = new Array(8).fill(0) as number[];
-  const dates = transactions.map((t) => new Date(t.date).getTime());
-  const first = Math.min(...dates);
-  const last = Math.max(...dates);
-  const span = Math.max(last - first, 1);
-
-  for (const t of transactions) {
-    const position = (new Date(t.date).getTime() - first) / span;
-    const index = Math.min(Math.floor(position * 8), 7);
-    const signed = t.kind === "ingreso" ? Number(t.amount) : -Number(t.amount);
-    buckets[index] = (buckets[index] ?? 0) + signed;
-  }
-
-  let running = 0;
-  return buckets.map((value) => {
-    running += value;
-    return running;
-  });
-}
-
-/** One merged feed from four sources, newest first. */
+    A goal reports "creaste" or "actualizaste" by comparing its two
+    timestamps: reporting an update on a goal the user just created was a
+    small lie the feed told on every first visit. */
 function buildActivity(
   goals: Goal[],
   memories: Memory[],
   conversations: RecentConversation[],
 ): ActivityItem[] {
+  /* Within this window a goal's updated_at is treated as the echo of its
+     own insert rather than a separate edit. */
+  const CREATION_WINDOW_MS = 2_000;
+
   const items: ActivityItem[] = [
     ...goals.map((g) => ({
       id: `goal-${g.id}`,
       kind: "meta" as const,
-      text: `Actualizaste ${g.name}`,
+      text:
+        g.updatedAt - g.createdAt < CREATION_WINDOW_MS
+          ? `Creaste ${g.name}`
+          : `Actualizaste ${g.name}`,
       at: g.updatedAt,
       href: "/metas",
     })),
