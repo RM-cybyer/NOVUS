@@ -1,3 +1,15 @@
+# pnpm 10+ does not run a dependency's build scripts unless it is listed
+# here, and refuses to install while any are left undecided. This file
+# held the placeholder text pnpm writes when it asks -- "set this to true
+# or false" -- so every install failed on a machine that had not been
+# configured by hand. It passed locally only because a global setting was
+# masking it, and surfaced on the first real deploy.
+#
+# Both are trusted, widely used packages whose build steps fetch or
+# compile a native binary:
+#
+#   sharp          image processing, used by Next.js
+#   unrs-resolver  native resolver behind the TypeScript ESLint resolver
 allowBuilds:
-  sharp: set this to true or false
-  unrs-resolver: set this to true or false
+  sharp: true
+  unrs-resolver: true
