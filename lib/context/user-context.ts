@@ -1,7 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
 import { goalProgress, isGoalAtRisk, type Goal, type GoalPriority, type GoalStatus, type GoalUnit } from "@/lib/goals/types";
 import { savingsRate } from "@/lib/finance/types";
-import type { ChatContext, GoalSnapshot, MemorySnapshot } from "@/lib/chat/types";
+import type {
+  AssistantPreferences,
+  ChatContext,
+  GoalSnapshot,
+  MemorySnapshot,
+} from "@/lib/chat/types";
 
 /** Builds the context the assistant reasons over, from the signed-in
     user's real data.
@@ -75,7 +80,9 @@ export async function buildUserContext(): Promise<ChatContext> {
     supabase.from("profiles").select("name, focus").eq("id", user.id).maybeSingle(),
     supabase
       .from("user_settings")
-      .select("use_finances, use_goals, use_memory")
+      .select(
+        "use_finances, use_goals, use_memory, ai_tone, ai_language, proactive_suggestions",
+      )
       .eq("user_id", user.id)
       .maybeSingle(),
   ]);
@@ -87,9 +94,18 @@ export async function buildUserContext(): Promise<ChatContext> {
     use_finances: false,
     use_goals: false,
     use_memory: false,
+    ai_tone: "equilibrado",
+    ai_language: "es",
+    proactive_suggestions: true,
   };
 
-  const context: ChatContext = {};
+  const context: ChatContext = {
+    preferences: {
+      tone: settings.ai_tone as AssistantPreferences["tone"],
+      language: settings.ai_language,
+      proactive: settings.proactive_suggestions,
+    },
+  };
 
   if (profile) {
     context.userProfile = {

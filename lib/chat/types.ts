@@ -71,6 +71,22 @@ export interface ChatContext {
   financialSummary?: FinancialSnapshot;
   upcomingEvents?: EventSnapshot[];
   recentMemories?: MemorySnapshot[];
+  /** What the user chose in Settings. Absent means defaults. */
+  preferences?: AssistantPreferences;
+}
+
+/** The AI preferences from user_settings, as the prompt consumes them.
+
+    Settings persisted these before anything read them, which is worse
+    than not offering the control: a user who sets the tone to "directo",
+    sees no change, and concludes the product's switches are decorative
+    will not trust the ones that do work. */
+export interface AssistantPreferences {
+  tone: "directo" | "equilibrado" | "detallado";
+  /** BCP-47-ish code as stored, e.g. "es" or "en". */
+  language: string;
+  /** Whether the assistant may raise things the user did not ask about. */
+  proactive: boolean;
 }
 
 export interface UserProfileSnapshot {

@@ -1,6 +1,7 @@
 import type { ModelRequest } from "@/services/ai/types";
 import { goalProgress } from "@/lib/goals/types";
-import type { ChatContext } from "./types";
+import { money } from "@/lib/format";
+import type { AssistantPreferences, ChatContext } from "./types";
 
 /** Wire format for a turn sent to /api/chat. Deliberately smaller than
     the UI ChatMessage: ids, timestamps and cards never reach the model. */
@@ -25,11 +26,45 @@ const IDENTITY = [
   "Principios: comprende antes de responder, analiza antes de recomendar, explica el porque, muestra la evidencia y conecta informacion entre areas.",
 ];
 
-const STYLE = [
-  "Responde en espanol, en tono natural, humano, profesional y directo. Nunca robotico.",
-  "Usa las cifras concretas del contexto cuando respalden tu analisis. No inventes datos que no esten en el contexto.",
-  "Si no tienes un dato, dilo y explica que necesitarias para responder bien.",
-];
+/** Style the user chose in Settings, not a fixed voice.
+
+    Persisting a preference nothing reads is worse than not offering it:
+    a user who moves the tone, sees no change, and concludes the switches
+    are decorative stops trusting the ones that work. */
+const TONE_INSTRUCTION: Record<AssistantPreferences["tone"], string> = {
+  directo:
+    "Ve al grano. Da la conclusión primero y el razonamiento después, solo si aporta. Frases cortas.",
+  equilibrado:
+    "Explica lo justo para que la recomendación se entienda, sin alargarte.",
+  detallado:
+    "Desarrolla el razonamiento: qué miraste, qué descartaste y por qué. El usuario quiere ver el trabajo.",
+};
+
+const LANGUAGE_INSTRUCTION: Record<string, string> = {
+  es: "Responde en español.",
+  en: "Responde en inglés.",
+};
+
+function buildStyle(preferences?: AssistantPreferences): string[] {
+  const tone = preferences?.tone ?? "equilibrado";
+  const language = preferences?.language ?? "es";
+
+  const style = [
+    LANGUAGE_INSTRUCTION[language] ?? LANGUAGE_INSTRUCTION.es!,
+    "Tono natural, humano y profesional. Nunca robótico.",
+    TONE_INSTRUCTION[tone],
+    "Usa las cifras concretas del contexto cuando respalden tu análisis. No inventes datos que no estén en el contexto.",
+    "Si no tienes un dato, dilo y explica qué necesitarías para responder bien.",
+  ];
+
+  style.push(
+    preferences?.proactive === false
+      ? "Responde solo lo que se te pregunta. No propongas acciones que el usuario no pidió."
+      : "Si ves algo relevante que el usuario no preguntó pero le conviene saber, dilo en una línea al final.",
+  );
+
+  return style;
+}
 
 /** Build the system prompt, injecting whatever context is available. */
 export function buildSystemPrompt(ctx?: ChatContext): string {
@@ -43,10 +78,12 @@ export function buildSystemPrompt(ctx?: ChatContext): string {
 
   if (ctx?.financialSummary) {
     const f = ctx.financialSummary;
+    // Same formatter the screens use, so a figure the assistant quotes
+    // matches the one the user is looking at, character for character.
     parts.push(
-      `Finanzas del mes: ingresos $${f.income.toLocaleString("es")}, ` +
-        `gastos $${f.expenses.toLocaleString("es")}, ` +
-        `flujo $${f.cashFlow.toLocaleString("es")}, ` +
+      `Finanzas del mes: ingresos ${money(f.income)}, ` +
+        `gastos ${money(f.expenses)}, ` +
+        `flujo ${money(f.cashFlow)}, ` +
         `tasa de ahorro ${Math.round(f.savingsRate * 100)}%.`,
     );
   }
@@ -60,8 +97,8 @@ export function buildSystemPrompt(ctx?: ChatContext): string {
       const pct = Math.round(goalProgress({ current: g.saved, target: g.target }) * 100);
       const risk = g.atRisk ? " [EN RIESGO]" : "";
       parts.push(
-        `- ${g.name}: ${pct}% ($${g.saved.toLocaleString("es")} de ` +
-          `$${g.target.toLocaleString("es")}), meta ${g.deadlineLabel}${risk}`,
+        `- ${g.name}: ${pct}% (${money(g.saved)} de ${money(g.target)}), ` +
+          `meta ${g.deadlineLabel}${risk}`,
       );
     }
   }
@@ -78,7 +115,7 @@ export function buildSystemPrompt(ctx?: ChatContext): string {
     for (const m of ctx.recentMemories) parts.push(`- [${m.kind}] ${m.text}`);
   }
 
-  parts.push("", ...STYLE);
+  parts.push("", ...buildStyle(ctx?.preferences));
   return parts.join("\n");
 }
 
